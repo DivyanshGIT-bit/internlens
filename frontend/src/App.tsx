@@ -1,19 +1,77 @@
+import { useCallback, useEffect, useState } from "react";
+import type { HealthOut } from "./types/api";
+import { apiClient } from "./lib/apiClient";
+import { extractErrorMessage } from "./lib/formatters";
+import { Layout, type NavRoute } from "./components/Layout";
+import { ApplicationsPage } from "./pages/ApplicationsPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { RemindersPage } from "./pages/RemindersPage";
+import { ResumesPage } from "./pages/ResumesPage";
+
+const VALID_ROUTES: NavRoute[] = [
+  "dashboard",
+  "applications",
+  "resumes",
+  "reminders",
+];
+
+function readRouteFromHash(): NavRoute {
+  const hash = window.location.hash.replace(/^#\/?/, "").toLowerCase();
+  return VALID_ROUTES.includes(hash as NavRoute)
+    ? (hash as NavRoute)
+    : "dashboard";
+}
+
 export default function App() {
+  const [route, setRoute] = useState<NavRoute>(() => readRouteFromHash());
+  const [health, setHealth] = useState<HealthOut | null>(null);
+  const [healthError, setHealthError] = useState<string | null>(null);
+  const [healthLoading, setHealthLoading] = useState(true);
+
+  const navigate = useCallback((next: NavRoute) => {
+    setRoute(next);
+    window.location.hash = `#/${next}`;
+  }, []);
+
+  const refreshHealth = useCallback(async () => {
+    setHealthLoading(true);
+    setHealthError(null);
+    try {
+      const data = await apiClient.getHealth();
+      setHealth(data);
+    } catch (err) {
+      setHealth(null);
+      setHealthError(extractErrorMessage(err));
+    } finally {
+      setHealthLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onHashChange = () => setRoute(readRouteFromHash());
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  useEffect(() => {
+    refreshHealth();
+    const interval = window.setInterval(refreshHealth, 30_000);
+    return () => window.clearInterval(interval);
+  }, [refreshHealth]);
+
   return (
-    <main className="min-h-screen flex items-center justify-center p-6">
-      <div className="max-w-lg w-full rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-        <span className="inline-block rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">
-          Phase 1 &amp; 2 Scaffold Complete
-        </span>
-        <h1 className="mt-4 text-3xl font-bold tracking-tight text-slate-900">
-          InternLens
-        </h1>
-        <p className="mt-2 text-sm text-slate-600">
-          Automated Internship &amp; Job Application Tracker with a Resume
-          Matcher for B.Tech. students. Frontend views will be built in Phase 6
-          once the matching engine and FastAPI routes are ready.
-        </p>
-      </div>
-    </main>
+    <Layout
+      activeRoute={route}
+      onNavigate={navigate}
+      health={health}
+      healthError={healthError}
+      healthLoading={healthLoading}
+      onRefreshHealth={refreshHealth}
+    >
+      {route === "dashboard" && <DashboardPage onNavigate={navigate} />}
+      {route === "applications" && <ApplicationsPage />}
+      {route === "resumes" && <ResumesPage />}
+      {route === "reminders" && <RemindersPage />}
+    </Layout>
   );
 }
